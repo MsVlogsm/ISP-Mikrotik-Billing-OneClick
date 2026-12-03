@@ -80,7 +80,7 @@ jobs:
         env:
           APP_ENV: testing
           DB_CONNECTION: sqlite
-          DB_DATABASE: ${{ github.workspace }}/database/database.sqlite
+          DB_DATABASE: ${{ github.workspace }}/source/database/database.sqlite
           CACHE_STORE: array
           QUEUE_CONNECTION: sync
           SESSION_DRIVER: array
@@ -93,7 +93,7 @@ jobs:
         env:
           APP_ENV: testing
           DB_CONNECTION: sqlite
-          DB_DATABASE: ${{ github.workspace }}/database/database.sqlite
+          DB_DATABASE: ${{ github.workspace }}/source/database/database.sqlite
           CACHE_STORE: array
           QUEUE_CONNECTION: sync
           SESSION_DRIVER: array
