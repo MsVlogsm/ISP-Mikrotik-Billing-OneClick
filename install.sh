@@ -182,13 +182,13 @@ set_env TRUSTED_PROXIES "127.0.0.1"
 chown root:"$APP_USER" .env
 chmod 640 .env
 
-log "Installing PHP dependencies"
-COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
-COMPOSER_ALLOW_SUPERUSER=1 composer check-platform-reqs --no-dev
-
 log "Installing frontend dependencies and building assets"
 npm ci --no-audit --no-fund
 npm run build
+
+log "Installing PHP dependencies"
+COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
+COMPOSER_ALLOW_SUPERUSER=1 composer check-platform-reqs --no-dev
 
 log "Generating application key"
 php artisan key:generate --force --no-interaction
