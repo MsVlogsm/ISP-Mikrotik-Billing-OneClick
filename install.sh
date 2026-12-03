@@ -138,7 +138,7 @@ SQL
 log "Preparing application"
 cd "$APP_DIR"
 chown -R root:root "$APP_DIR"
-chmod +x artisan install.sh
+chmod +x artisan
 
 if [[ ! -f .env ]]; then cp .env.example .env; fi
 
