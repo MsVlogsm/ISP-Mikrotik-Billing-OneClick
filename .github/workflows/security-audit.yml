@@ -29,9 +29,27 @@ jobs:
           php-version: "8.5"
           coverage: none
 
+      - name: Resolve patched PHP dependency versions
+        working-directory: source
+        run: >-
+          composer update
+          filament/actions filament/filament filament/forms filament/notifications
+          filament/schemas filament/support filament/tables
+          symfony/html-sanitizer symfony/http-kernel symfony/mailer
+          symfony/routing symfony/serializer
+          --with-all-dependencies --no-interaction --no-scripts --no-progress --prefer-dist
+
       - name: Composer audit
         working-directory: source
         run: composer audit --locked --no-interaction
+
+      - name: Upload resolved canonical Composer lockfile
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: canonical-composer-lock
+          path: source/composer.lock
+          if-no-files-found: error
+          retention-days: 2
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
