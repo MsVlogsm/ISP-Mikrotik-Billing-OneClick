@@ -14,6 +14,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
+      - name: Checkout canonical billing source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: MsVlogsm/ISP-Mikrotik-Billing
+          ref: main
+          path: source
+          persist-credentials: false
+
       - name: Setup PHP
         uses: shivammathur/setup-php@d52fc211a0436f8839a587b3b5b8efddab4744ea
         with:
@@ -27,22 +35,27 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+          cache-dependency-path: source/package-lock.json
 
-      - name: Validate installer and PHP syntax
+      - name: Validate installer and canonical PHP syntax
+        working-directory: source
         run: |
           composer validate --no-check-publish --no-interaction
-          bash -n install.sh
+          bash -n ../install.sh
           find app bootstrap config database lang packages routes tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Build frontend assets
+        working-directory: source
         run: |
           npm ci --no-audit --no-fund
           npm run build
 
       - name: Install Composer dependencies
+        working-directory: source
         run: composer install --no-interaction --prefer-dist --no-progress --optimize-autoloader
 
       - name: Prepare environment
+        working-directory: source
         run: |
           cp .env.example .env
           php artisan key:generate --force
@@ -50,10 +63,11 @@ jobs:
           touch database/database.sqlite
 
       - name: Run database migrations
+        working-directory: source
         env:
           APP_ENV: testing
           DB_CONNECTION: sqlite
-          DB_DATABASE: ${{ github.workspace }}/database/database.sqlite
+          DB_DATABASE: ${{ github.workspace }}/source/database/database.sqlite
           CACHE_STORE: array
           QUEUE_CONNECTION: sync
           SESSION_DRIVER: array
@@ -62,6 +76,7 @@ jobs:
         run: php artisan migrate --force
 
       - name: Run tests
+        working-directory: source
         env:
           APP_ENV: testing
           DB_CONNECTION: sqlite
@@ -74,6 +89,7 @@ jobs:
         run: php artisan test
 
       - name: Preflight production Laravel caches
+        working-directory: source
         env:
           APP_ENV: testing
           DB_CONNECTION: sqlite
