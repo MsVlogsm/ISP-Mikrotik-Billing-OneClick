@@ -1,0 +1,56 @@
+name: Fresh Install Smoke Test
+
+on:
+  push:
+    branches:
+      - chore/oneclick-install-canonical-production-source
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout OneClick installer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Run complete fresh installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            "X-Link CI Smoke" \
+            "127.0.0.1" \
+            "CI Smoke Admin" \
+            "ci-smoke-${{ matrix.os }}@example.com" \
+            "Smoke-Test-Pass-2026!" \
+            | sudo env \
+              APP_DIR="/tmp/xlink-billing-smoke-${{ matrix.os }}" \
+              APP_USER="www-data" \
+              DOMAIN="127.0.0.1" \
+              BILLING_PORT="18081" \
+              PORTAL_PORT="18082" \
+              DB_NAME="isp_billing_smoke" \
+              DB_USER="isp_billing_smoke" \
+              bash ./install.sh
+
+      - name: Verify fresh installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_DIR="/tmp/xlink-billing-smoke-${{ matrix.os }}"
+          test -f "$APP_DIR/artisan"
+          test -f "$APP_DIR/composer.lock"
+          test -f "$APP_DIR/package-lock.json"
+          test ! -e "$APP_DIR/install.sh"
+          sudo systemctl is-active --quiet mariadb
+          sudo systemctl is-active --quiet nginx
+          sudo systemctl is-active --quiet php8.5-fpm
+          curl -fsS http://127.0.0.1:18081/up >/dev/null
+          curl -fsS http://127.0.0.1:18082/up >/dev/null
