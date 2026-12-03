@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-REPO="https://github.com/MsVlogsm/ISP-Mikrotik-Billing-OneClick.git"
+INSTALLER_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_REPO="https://github.com/MsVlogsm/ISP-Mikrotik-Billing.git"
+SOURCE_REF="${SOURCE_REF:-main}"
 APP_DIR="${APP_DIR:-/var/www/isp-billing}"
 APP_USER="${APP_USER:-www-data}"
 DOMAIN="${DOMAIN:-bill.xlinkbd.net}"
@@ -45,16 +47,18 @@ valid_domain() {
 }
 valid_domain "$DOMAIN" || die "DOMAIN must be a valid DNS name or IP address."
 
-if [[ ! -f "$APP_DIR/install.sh" ]]; then
-  log "Preparing application directory"
+if [[ "${ONECLICK_SOURCE_READY:-0}" != "1" ]]; then
+  log "Preparing application directory from canonical source"
   mkdir -p "$(dirname "$APP_DIR")"
   if [[ -d "$APP_DIR" && -n "$(ls -A "$APP_DIR" 2>/dev/null || true)" ]]; then
     die "$APP_DIR already exists. Set APP_DIR to another path or remove the old deployment first."
   fi
   apt-get update
   apt-get install -y git curl ca-certificates
-  git clone --depth 1 "$REPO" "$APP_DIR"
-  exec env APP_DIR="$APP_DIR" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" bash "$APP_DIR/install.sh"
+  git clone --depth 1 --single-branch --branch "$SOURCE_REF" "$SOURCE_REPO" "$APP_DIR"
+  SOURCE_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD)"
+  log "Checked out canonical source $SOURCE_REPO@$SOURCE_REF ($SOURCE_COMMIT)"
+  exec env ONECLICK_SOURCE_READY=1 APP_DIR="$APP_DIR" APP_USER="$APP_USER" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" SOURCE_REPO="$SOURCE_REPO" SOURCE_REF="$SOURCE_REF" bash "$INSTALLER_DIR/install.sh"
 fi
 
 [[ ! -f "$APP_DIR/.env" ]] || die "An existing .env was found in $APP_DIR. This installer is for fresh installations only; it will not reconfigure an existing deployment."
@@ -69,12 +73,11 @@ apt-get install -y software-properties-common ca-certificates curl git unzip ngi
 PHP_BIN="$(command -v php${PHP_VERSION} || true)"
 if [[ -z "$PHP_BIN" ]]; then
   log "Adding maintained PHP repository"
-  add-apt-repository -y ppa:ondrej/php
-  apt-get update
-  apt-get install -y php${PHP_VERSION} php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-opcache php${PHP_VERSION}-snmp
+  curl -fsSL https://packages.sury.org/php/README.txt | bash
+  apt-get install -y php${PHP_VERSION} php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-snmp
   PHP_BIN="$(command -v php${PHP_VERSION})"
 else
-  apt-get install -y php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-opcache php${PHP_VERSION}-snmp
+  apt-get install -y php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-snmp
 fi
 
 PHP_VERSION_ACTUAL="$($PHP_BIN -r 'echo PHP_VERSION;')"
@@ -134,7 +137,7 @@ SQL
 log "Preparing application"
 cd "$APP_DIR"
 chown -R root:root "$APP_DIR"
-chmod +x artisan install.sh
+chmod +x artisan
 
 if [[ ! -f .env ]]; then cp .env.example .env; fi
 
@@ -179,13 +182,13 @@ set_env TRUSTED_PROXIES "127.0.0.1"
 chown root:"$APP_USER" .env
 chmod 640 .env
 
-log "Installing PHP dependencies"
-COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
-COMPOSER_ALLOW_SUPERUSER=1 composer check-platform-reqs --no-dev
-
 log "Installing frontend dependencies and building assets"
 npm ci --no-audit --no-fund
 npm run build
+
+log "Installing PHP dependencies"
+COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --optimize-autoloader --no-interaction
+COMPOSER_ALLOW_SUPERUSER=1 composer check-platform-reqs --no-dev
 
 log "Generating application key"
 php artisan key:generate --force --no-interaction

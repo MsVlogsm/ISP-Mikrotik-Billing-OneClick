@@ -76,6 +76,8 @@ Optional installation settings can be supplied before running the installer:
 
 The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs the PHP and Node dependencies, builds assets, runs migrations and seeders, and configures Nginx plus systemd queue/scheduler services. Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
 
+**Application source of truth:** this repository provides the installer. The application code is checked out from [MsVlogsm/ISP-Mikrotik-Billing](https://github.com/MsVlogsm/ISP-Mikrotik-Billing) at `main` by default. Set `SOURCE_REF` to a branch or tag to install a pinned source version. The installer prints the exact source commit SHA it checks out. Application development belongs in the canonical source repository, not in this installer repository.
+
 **Important safety notes**
 - This is a new-server installer, not an in-place updater. It refuses to run when an existing .env is found in the target application directory.
 - Do not point APP_DIR at an existing production installation. Back up and use a separate, tested deployment procedure for upgrades.
@@ -86,10 +88,10 @@ The installer prompts for the company name and Super Admin account, creates a de
 
 For local development or a manually managed environment:
 
-1. Clone the repository:
+1. Clone the canonical application source:
 
-       git clone https://github.com/MsVlogsm/ISP-Mikrotik-Billing-OneClick.git
-       cd ISP-Mikrotik-Billing-OneClick
+       git clone https://github.com/MsVlogsm/ISP-Mikrotik-Billing.git
+       cd ISP-Mikrotik-Billing
 
 2. Install PHP dependencies:
 
