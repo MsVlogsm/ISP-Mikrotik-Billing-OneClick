@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-REPO="https://github.com/MsVlogsm/ISP-Mikrotik-Billing-OneClick.git"
+INSTALLER_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SOURCE_REPO="https://github.com/MsVlogsm/ISP-Mikrotik-Billing.git"
+SOURCE_REF="${SOURCE_REF:-main}"
 APP_DIR="${APP_DIR:-/var/www/isp-billing}"
 APP_USER="${APP_USER:-www-data}"
 DOMAIN="${DOMAIN:-bill.xlinkbd.net}"
@@ -45,16 +47,18 @@ valid_domain() {
 }
 valid_domain "$DOMAIN" || die "DOMAIN must be a valid DNS name or IP address."
 
-if [[ ! -f "$APP_DIR/install.sh" ]]; then
-  log "Preparing application directory"
+if [[ "${ONECLICK_SOURCE_READY:-0}" != "1" ]]; then
+  log "Preparing application directory from canonical source"
   mkdir -p "$(dirname "$APP_DIR")"
   if [[ -d "$APP_DIR" && -n "$(ls -A "$APP_DIR" 2>/dev/null || true)" ]]; then
     die "$APP_DIR already exists. Set APP_DIR to another path or remove the old deployment first."
   fi
   apt-get update
   apt-get install -y git curl ca-certificates
-  git clone --depth 1 "$REPO" "$APP_DIR"
-  exec env APP_DIR="$APP_DIR" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" bash "$APP_DIR/install.sh"
+  git clone --depth 1 --single-branch --branch "$SOURCE_REF" "$SOURCE_REPO" "$APP_DIR"
+  SOURCE_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD)"
+  log "Checked out canonical source $SOURCE_REPO@$SOURCE_REF ($SOURCE_COMMIT)"
+  exec env ONECLICK_SOURCE_READY=1 APP_DIR="$APP_DIR" APP_USER="$APP_USER" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" SOURCE_REPO="$SOURCE_REPO" SOURCE_REF="$SOURCE_REF" bash "$INSTALLER_DIR/install.sh"
 fi
 
 [[ ! -f "$APP_DIR/.env" ]] || die "An existing .env was found in $APP_DIR. This installer is for fresh installations only; it will not reconfigure an existing deployment."
