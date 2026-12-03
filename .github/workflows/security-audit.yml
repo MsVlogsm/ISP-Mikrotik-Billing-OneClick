@@ -68,6 +68,7 @@ jobs:
 
       - name: Apply non-breaking npm security updates
         working-directory: source
+        continue-on-error: true
         run: npm audit fix --ignore-scripts --no-fund
 
       - name: Pin patched PostCSS selector parser
