@@ -64,7 +64,7 @@ if [[ "${ONECLICK_SOURCE_READY:-0}" != "1" ]]; then
   git clone --depth 1 --single-branch --branch "$SOURCE_REF" "$SOURCE_REPO" "$APP_DIR"
   SOURCE_COMMIT="$(git -C "$APP_DIR" rev-parse HEAD)"
   log "Checked out canonical source $SOURCE_REPO@$SOURCE_REF ($SOURCE_COMMIT)"
-  exec env ONECLICK_SOURCE_READY=1 APP_DIR="$APP_DIR" APP_USER="$APP_USER" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" SOURCE_REPO="$SOURCE_REPO" SOURCE_REF="$SOURCE_REF" bash "$INSTALLER_DIR/install.sh"
+  exec env ONECLICK_SOURCE_READY=1 APP_DIR="$APP_DIR" APP_USER="$APP_USER" DOMAIN="$DOMAIN" BILLING_PORT="$BILLING_PORT" PORTAL_PORT="$PORTAL_PORT" TLS_ENABLED="$TLS_ENABLED" TLS_EMAIL="$TLS_EMAIL" REVERB_SERVER_PORT="$REVERB_SERVER_PORT" DB_NAME="$DB_NAME" DB_USER="$DB_USER" SOURCE_REPO="$SOURCE_REPO" SOURCE_REF="$SOURCE_REF" bash "$INSTALLER_DIR/install.sh"
 fi
 
 [[ ! -f "$APP_DIR/.env" ]] || die "An existing .env was found in $APP_DIR. This installer is for fresh installations only; it will not reconfigure an existing deployment."
@@ -154,6 +154,7 @@ FIREBASE_SERVICE_ACCOUNT_FILE=""
 read -r -p "Firebase service-account JSON path (optional, for push notifications): " FIREBASE_SERVICE_ACCOUNT_FILE || true
 if [[ -n "$FIREBASE_SERVICE_ACCOUNT_FILE" ]]; then
   [[ -f "$FIREBASE_SERVICE_ACCOUNT_FILE" ]] || die "Firebase service-account JSON file was not found."
+  FIREBASE_SERVICE_ACCOUNT_FILE="$(realpath -- "$FIREBASE_SERVICE_ACCOUNT_FILE")"
 fi
 
 read -r -p "Super Admin name [X-Link Super Admin]: " ADMIN_NAME || true
