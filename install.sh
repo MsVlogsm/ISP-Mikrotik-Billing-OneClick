@@ -39,9 +39,12 @@ valid_port() {
 }
 valid_port "$BILLING_PORT" || die "BILLING_PORT must be between 1024 and 65535."
 valid_port "$PORTAL_PORT" || die "PORTAL_PORT must be between 1024 and 65535."
+valid_port "$REVERB_SERVER_PORT" || die "REVERB_SERVER_PORT must be between 1024 and 65535."
 BILLING_PORT=$((10#$BILLING_PORT))
 PORTAL_PORT=$((10#$PORTAL_PORT))
+REVERB_SERVER_PORT=$((10#$REVERB_SERVER_PORT))
 (( BILLING_PORT != PORTAL_PORT )) || die "Billing and portal ports must be different."
+(( REVERB_SERVER_PORT != BILLING_PORT && REVERB_SERVER_PORT != PORTAL_PORT )) || die "Reverb must use a different port from the local health ports."
 
 valid_domain() {
   local host="$1"
@@ -71,16 +74,16 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y software-properties-common ca-certificates curl git unzip nginx mariadb-server mariadb-client supervisor \
   build-essential pkg-config libzip-dev libpng-dev libjpeg-dev libfreetype6-dev libonig-dev libxml2-dev libcurl4-openssl-dev \
-  iproute2 iptables ipset snmp logrotate
+  iproute2 iptables ipset snmp logrotate certbot
 
 PHP_BIN="$(command -v php${PHP_VERSION} || true)"
 if [[ -z "$PHP_BIN" ]]; then
   log "Adding maintained PHP repository"
   curl -fsSL https://packages.sury.org/php/README.txt | bash
-  apt-get install -y php${PHP_VERSION} php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-snmp
+  apt-get install -y php${PHP_VERSION} php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-opcache php${PHP_VERSION}-snmp
   PHP_BIN="$(command -v php${PHP_VERSION})"
 else
-  apt-get install -y php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-snmp
+  apt-get install -y php${PHP_VERSION}-cli php${PHP_VERSION}-fpm php${PHP_VERSION}-common php${PHP_VERSION}-mysql php${PHP_VERSION}-mbstring php${PHP_VERSION}-xml php${PHP_VERSION}-curl php${PHP_VERSION}-zip php${PHP_VERSION}-gd php${PHP_VERSION}-bcmath php${PHP_VERSION}-intl php${PHP_VERSION}-opcache php${PHP_VERSION}-snmp
 fi
 
 PHP_VERSION_ACTUAL="$($PHP_BIN -r 'echo PHP_VERSION;')"
@@ -206,9 +209,11 @@ set_env APP_ENV production
 set_env APP_DEBUG false
 if [[ "$TLS_ENABLED" == "1" ]]; then
   PUBLIC_SCHEME=https
+  PUBLIC_WS_SCHEME=wss
   PUBLIC_PORT=443
 else
   PUBLIC_SCHEME=http
+  PUBLIC_WS_SCHEME=ws
   PUBLIC_PORT=80
 fi
 set_env APP_URL "${PUBLIC_SCHEME}://${DOMAIN}"
@@ -238,9 +243,9 @@ set_env VITE_REVERB_HOST "$DOMAIN"
 set_env VITE_REVERB_PORT "$PUBLIC_PORT"
 set_env VITE_REVERB_SCHEME "$PUBLIC_SCHEME"
 set_env MFS_SMS_TOKEN "$MFS_SMS_TOKEN"
-set_env LIVEKIT_URL "$LIVEKIT_URL_INPUT"
-set_env LIVEKIT_API_KEY "$LIVEKIT_API_KEY_INPUT"
-set_env LIVEKIT_API_SECRET "$LIVEKIT_API_SECRET_INPUT"
+set_env_quoted LIVEKIT_URL "$LIVEKIT_URL_INPUT"
+set_env_quoted LIVEKIT_API_KEY "$LIVEKIT_API_KEY_INPUT"
+set_env_quoted LIVEKIT_API_SECRET "$LIVEKIT_API_SECRET_INPUT"
 if [[ -n "$FIREBASE_SERVICE_ACCOUNT_FILE" ]]; then
   FIREBASE_PROJECT_ID="$("$PHP_BIN" -r '$d=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR); echo $d["project_id"] ?? "";' "$FIREBASE_SERVICE_ACCOUNT_FILE")"
   FIREBASE_CLIENT_EMAIL="$("$PHP_BIN" -r '$d=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR); echo $d["client_email"] ?? "";' "$FIREBASE_SERVICE_ACCOUNT_FILE")"
@@ -253,7 +258,7 @@ fi
 set_env_quoted SUPER_ADMIN_NAME "$ADMIN_NAME"
 set_env SUPER_ADMIN_EMAIL "$ADMIN_EMAIL"
 set_env_quoted SUPER_ADMIN_PASSWORD "$ADMIN_PASSWORD"
-set_env SANCTUM_STATEFUL_DOMAINS "${DOMAIN}:${BILLING_PORT},${DOMAIN}:${PORTAL_PORT},localhost,127.0.0.1"
+set_env SANCTUM_STATEFUL_DOMAINS "${DOMAIN},portal.${DOMAIN},${DOMAIN}:${BILLING_PORT},${DOMAIN}:${PORTAL_PORT},localhost,127.0.0.1"
 set_env TRUSTED_PROXIES "127.0.0.1"
 chown root:"$APP_USER" .env
 chmod 640 .env
@@ -383,7 +388,7 @@ server {
     server_name $DOMAIN;
     root $APP_DIR/public;
     index index.php;
-    location / { try_files \$uri \$uri\$uri/ /index.php?\$query_string; }
+    location / { try_files \$uri \$uri/ /index.php?\$query_string; }
     location ~ ^/index\.php(/|$) {
         include snippets/fastcgi-php.conf;
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
@@ -396,7 +401,7 @@ server {
     server_name $DOMAIN;
     root $APP_DIR/public;
     index index.php;
-    location / { try_files \$uri \$uri\$uri/ /index.php?\$query_string; }
+    location / { try_files \$uri \$uri/ /index.php?\$query_string; }
     location ~ ^/index\.php(/|$) {
         include snippets/fastcgi-php.conf;
         fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
@@ -489,7 +494,7 @@ Billing URL: ${PUBLIC_SCHEME}://${DOMAIN}
 Client Portal URL: ${PUBLIC_SCHEME}://${DOMAIN}
 Local health ports: 127.0.0.1:${BILLING_PORT}, 127.0.0.1:${PORTAL_PORT}
 HTTPS: ${TLS_ENABLED}
-Reverb WebSocket: ${PUBLIC_SCHEME/https/wss}://${DOMAIN}/app
+Reverb WebSocket: ${PUBLIC_WS_SCHEME}://${DOMAIN}/app
 LiveKit: ${LIVEKIT_URL_INPUT:-not configured}
 Database: ${DB_NAME}
 Database user: ${DB_USER}
