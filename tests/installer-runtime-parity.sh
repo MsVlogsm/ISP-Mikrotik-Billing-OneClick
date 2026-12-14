@@ -14,6 +14,9 @@ assert_contains() {
 
 assert_contains 'PHP_VERSION="8.5"'
 assert_contains 'NODE_MAJOR="22"'
+assert_contains '--mariadb-server-version="mariadb-10.11"'
+assert_contains 'MariaDB 10.11 is required'
+assert_contains 'mariadb_repo_setup'
 assert_contains 'DOMAIN="${DOMAIN:-}"'
 assert_contains 'Primary domain (required):'
 assert_contains 'set_env BROADCAST_CONNECTION reverb'
