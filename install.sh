@@ -74,14 +74,14 @@ fi
 log "Installing OS packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y software-properties-common ca-certificates curl git unzip nginx supervisor dirmngr \
+apt-get install -y software-properties-common ca-certificates curl git unzip nginx supervisor dirmngr apt-transport-https \
   build-essential pkg-config libzip-dev libpng-dev libjpeg-dev libfreetype6-dev libonig-dev libxml2-dev libcurl4-openssl-dev \
   iproute2 iptables ipset snmp logrotate certbot
 
 log "Installing MariaDB 10.11 from the official repository"
 MARIADB_REPO_SETUP="/tmp/mariadb_repo_setup"
-curl -fsSL https://downloads.mariadb.com/MariaDB/mariadb_repo_setup -o "$MARIADB_REPO_SETUP"
-printf '%s  %s\n' '30d2a05509d1c129dd7dd8430507e6a7729a4854ea10c9dcf6be88964f3fdc25' "$MARIADB_REPO_SETUP" | sha256sum --check --status || die "MariaDB repository setup script checksum verification failed."
+curl -fsSL https://r.mariadb.com/downloads/mariadb_repo_setup -o "$MARIADB_REPO_SETUP"
+printf '%s  %s\n' '8481e29c97100ed53465c0444e35eba044085dd7cea9c20f2484d12e73528d16' "$MARIADB_REPO_SETUP" | sha256sum --check --status || die "MariaDB repository setup script checksum verification failed."
 chmod 700 "$MARIADB_REPO_SETUP"
 "$MARIADB_REPO_SETUP" --mariadb-server-version="mariadb-10.11"
 rm -f "$MARIADB_REPO_SETUP"
