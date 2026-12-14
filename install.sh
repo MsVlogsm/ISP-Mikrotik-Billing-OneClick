@@ -74,9 +74,19 @@ fi
 log "Installing OS packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y software-properties-common ca-certificates curl git unzip nginx mariadb-server mariadb-client supervisor \
+apt-get install -y software-properties-common ca-certificates curl git unzip nginx supervisor dirmngr \
   build-essential pkg-config libzip-dev libpng-dev libjpeg-dev libfreetype6-dev libonig-dev libxml2-dev libcurl4-openssl-dev \
   iproute2 iptables ipset snmp logrotate certbot
+
+log "Installing MariaDB 10.11 from the official repository"
+MARIADB_REPO_SETUP="/tmp/mariadb_repo_setup"
+curl -fsSL https://downloads.mariadb.com/MariaDB/mariadb_repo_setup -o "$MARIADB_REPO_SETUP"
+printf '%s  %s\\n' '30d2a05509d1c129dd7dd8430507e6a7729a4854ea10c9dcf6be88964f3fdc25' "$MARIADB_REPO_SETUP" | sha256sum --check --status || die "MariaDB repository setup script checksum verification failed."
+chmod 700 "$MARIADB_REPO_SETUP"
+"$MARIADB_REPO_SETUP" --mariadb-server-version="mariadb-10.11"
+rm -f "$MARIADB_REPO_SETUP"
+apt-get update
+apt-get install -y mariadb-server mariadb-client
 
 PHP_BIN="$(command -v php${PHP_VERSION} || true)"
 if [[ -z "$PHP_BIN" ]]; then
@@ -108,6 +118,9 @@ fi
 
 log "Enabling services"
 systemctl enable --now mariadb nginx "php${PHP_VERSION}-fpm" supervisor
+DB_SERVER_VERSION="$(mysql --batch --skip-column-names -e "SELECT SUBSTRING_INDEX(VERSION(), '-', 1)")"
+[[ "$DB_SERVER_VERSION" == 10.11.* ]] || die "MariaDB 10.11 is required; detected $DB_SERVER_VERSION"
+log "MariaDB server version: $DB_SERVER_VERSION"
 
 # Generate a fixed-length password without a pipe that can SIGPIPE under pipefail.
 rand_secret(){ "$PHP_BIN" -r 'echo bin2hex(random_bytes(24));'; }
