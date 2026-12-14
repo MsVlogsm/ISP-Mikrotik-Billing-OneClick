@@ -130,6 +130,8 @@ jobs:
           test "$(sudo systemctl is-active isp-billing-worker.service)" = "active"
           test "$(sudo systemctl is-active isp-billing-scheduler.service)" = "active"
           test "$(sudo systemctl is-active isp-billing-reverb.service)" = "active"
+          DB_VERSION="$(sudo mysql --batch --skip-column-names -e "SELECT SUBSTRING_INDEX(VERSION(), '-', 1)")"
+          case "$DB_VERSION" in 10.11.*) ;; *) echo "Expected MariaDB 10.11, got $DB_VERSION" >&2; exit 1 ;; esac
           curl --fail --silent http://127.0.0.1:80/up >/dev/null
           curl --fail --silent http://127.0.0.1:8081/up >/dev/null
           curl --fail --silent http://127.0.0.1:8082/up >/dev/null
