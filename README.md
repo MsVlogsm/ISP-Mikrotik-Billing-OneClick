@@ -72,9 +72,13 @@ The OneClick installer is intended for a **fresh Ubuntu Server 22.04 or 24.04 LT
 
 Optional installation settings can be supplied before running the installer:
 
-    sudo env APP_DIR=/var/www/isp-billing DOMAIN=bill.example.com BILLING_PORT=8081 PORTAL_PORT=8082 DB_NAME=isp_billing DB_USER=isp_billing bash install.sh
+    sudo env APP_DIR=/var/www/isp-billing DOMAIN=bill.example.com TLS_ENABLED=1 TLS_EMAIL=admin@example.com DB_NAME=isp_billing DB_USER=isp_billing bash install.sh
 
-The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs the PHP and Node dependencies, builds assets, runs migrations and seeders, and configures Nginx plus systemd queue/scheduler services. Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
+HTTPS is enabled by default. The selected domain must resolve to this server, and inbound TCP ports 80 and 443 must be reachable so Let's Encrypt can issue and renew the certificate. Set `TLS_ENABLED=0` only for an HTTP-only test or a server behind an already configured HTTPS reverse proxy.
+
+The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs the PHP 8.5 and Node.js 22 dependencies, builds assets with the generated Reverb client settings, runs migrations and seeders, and configures Nginx, HTTPS, a Reverb WebSocket service, queue worker and scheduler. Local health ports remain bound to loopback; public traffic uses the selected domain on HTTPS (or HTTP when TLS is disabled). Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
+
+LiveKit voice calling can be configured by supplying an existing `wss://` endpoint and its API credentials during installation; the installer does not create a LiveKit server. Firebase push notifications can be configured by supplying a Firebase service-account JSON file path. Payment provider credentials and MikroTik/OLT device credentials remain application-level settings and are not fabricated by the installer.
 
 **Application source of truth:** this repository provides the installer. The application code is checked out from [MsVlogsm/ISP-Mikrotik-Billing](https://github.com/MsVlogsm/ISP-Mikrotik-Billing) at `main` by default. Set `SOURCE_REF` to a branch or tag to install a pinned source version. The installer prints the exact source commit SHA it checks out. Application development belongs in the canonical source repository, not in this installer repository.
 
