@@ -6,7 +6,7 @@ SOURCE_REPO="https://github.com/MsVlogsm/ISP-Mikrotik-Billing.git"
 SOURCE_REF="${SOURCE_REF:-main}"
 APP_DIR="${APP_DIR:-/var/www/isp-billing}"
 APP_USER="${APP_USER:-www-data}"
-DOMAIN="${DOMAIN:-bill.xlinkbd.net}"
+DOMAIN="${DOMAIN:-}"
 BILLING_PORT="${BILLING_PORT:-8081}"
 PORTAL_PORT="${PORTAL_PORT:-8082}"
 TLS_ENABLED="${TLS_ENABLED:-}"
@@ -51,7 +51,9 @@ valid_domain() {
   [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] &&
     [[ "$host" != *..* && "$host" != *.-* && "$host" != *-.* ]]
 }
-valid_domain "$DOMAIN" || die "DOMAIN must be a valid DNS name or IP address."
+if [[ -n "$DOMAIN" ]]; then
+  valid_domain "$DOMAIN" || die "DOMAIN must be a valid DNS name or IP address."
+fi
 
 if [[ "${ONECLICK_SOURCE_READY:-0}" != "1" ]]; then
   log "Preparing application directory from canonical source"
@@ -117,8 +119,9 @@ MFS_SMS_TOKEN="$(rand_secret)"
 
 read -r -p "Company / application name [X-Link LTD]: " APP_NAME_INPUT || true
 APP_NAME_INPUT="${APP_NAME_INPUT:-X-Link LTD}"
-read -r -p "Primary domain [${DOMAIN}]: " DOMAIN_INPUT || true
+read -r -p "Primary domain (required): " DOMAIN_INPUT || true
 DOMAIN_INPUT="${DOMAIN_INPUT:-$DOMAIN}"
+[[ -n "$DOMAIN_INPUT" ]] || die "A domain name or server hostname is required."
 valid_domain "$DOMAIN_INPUT" || die "Enter a valid domain name or IP address (letters, numbers, dots, and hyphens only)."
 DOMAIN="$DOMAIN_INPUT"
 
