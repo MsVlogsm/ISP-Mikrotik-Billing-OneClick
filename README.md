@@ -84,9 +84,10 @@ LiveKit voice calling can be configured by supplying an existing `wss://` endpoi
 
 **Important safety notes**
 - This is a new-server installer, not an in-place updater. It refuses to run when an existing .env is found in the target application directory.
-- Do not point APP_DIR at an existing production installation. Back up and use a separate, tested deployment procedure for upgrades.
-- The installer configures HTTP on the billing and portal ports. It does not issue TLS certificates, change firewall policy, or configure MikroTik/OLT devices.
-- Make sure DNS points to the server and inbound access to the selected ports is allowed before testing the URLs.
+- Do not point APP_DIR at an existing production installation. It does not deploy to or modify the X-Link Production server.
+- With HTTPS enabled, the installer obtains a Let's Encrypt certificate and redirects public HTTP traffic to HTTPS. DNS must point to the new server, and inbound TCP ports 80 and 443 must be reachable.
+- The billing and portal health ports are bound to loopback; they are not exposed as public HTTP services.
+- The installer does not change firewall policy, provision MikroTik/OLT devices, or create an external LiveKit service. Those integrations need their own valid credentials and network access.
 
 ### Manual development installation
 
@@ -123,10 +124,13 @@ For local development or a manually managed environment:
 
 ## Background processing and scheduled tasks
 
-The OneClick installer creates and enables dedicated systemd services for the Laravel queue worker and scheduler. Check them with:
+The OneClick installer creates and enables dedicated systemd services for the Laravel queue worker, scheduler and Reverb WebSocket server. Check them with:
 
     systemctl status isp-billing-worker.service
     systemctl status isp-billing-scheduler.service
+    systemctl status isp-billing-reverb.service
+
+The public Nginx virtual host reverse-proxies Reverb's `/app/` and `/apps/` endpoints to the local Reverb process.
 
 For manually managed installations that do not use the OneClick systemd services, configure a single cron entry to run the Laravel scheduler:
 
