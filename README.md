@@ -74,7 +74,7 @@ Optional installation settings can be supplied before running the installer:
 
     sudo env APP_DIR=/var/www/isp-billing DOMAIN=bill.example.com TLS_ENABLED=1 TLS_EMAIL=admin@example.com DB_NAME=isp_billing DB_USER=isp_billing bash install.sh
 
-HTTPS is enabled by default. The selected domain must resolve to this server, and inbound TCP ports 80 and 443 must be reachable so Let's Encrypt can issue and renew the certificate. Set `TLS_ENABLED=0` only for an HTTP-only test or a server behind an already configured HTTPS reverse proxy.
+HTTPS is enabled by default. The installer asks for the new server's domain explicitly; it does not default to the live Production hostname. That domain must resolve to this server, and inbound TCP ports 80 and 443 must be reachable so Let's Encrypt can issue and renew the certificate. Set `TLS_ENABLED=0` only for an HTTP-only test or a server behind an already configured HTTPS reverse proxy.
 
 The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs the PHP 8.5 and Node.js 22 dependencies, builds assets with the generated Reverb client settings, runs migrations and seeders, and configures Nginx, HTTPS, a Reverb WebSocket service, queue worker and scheduler. Local health ports remain bound to loopback; public traffic uses the selected domain on HTTPS (or HTTP when TLS is disabled). Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
 
