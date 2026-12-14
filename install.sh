@@ -9,6 +9,9 @@ APP_USER="${APP_USER:-www-data}"
 DOMAIN="${DOMAIN:-bill.xlinkbd.net}"
 BILLING_PORT="${BILLING_PORT:-8081}"
 PORTAL_PORT="${PORTAL_PORT:-8082}"
+TLS_ENABLED="${TLS_ENABLED:-}"
+TLS_EMAIL="${TLS_EMAIL:-}"
+REVERB_SERVER_PORT="${REVERB_SERVER_PORT:-8080}"
 DB_NAME="${DB_NAME:-isp_billing}"
 DB_USER="${DB_USER:-isp_billing}"
 PHP_VERSION="8.5"
@@ -104,6 +107,10 @@ systemctl enable --now mariadb nginx "php${PHP_VERSION}-fpm" supervisor
 # Generate a fixed-length password without a pipe that can SIGPIPE under pipefail.
 rand_secret(){ "$PHP_BIN" -r 'echo bin2hex(random_bytes(24));'; }
 DB_PASSWORD="$(rand_secret)"
+REVERB_APP_ID="$("$PHP_BIN" -r 'echo random_int(100000, 999999);')"
+REVERB_APP_KEY="$(rand_secret)"
+REVERB_APP_SECRET="$(rand_secret)"
+MFS_SMS_TOKEN="$(rand_secret)"
 
 read -r -p "Company / application name [X-Link LTD]: " APP_NAME_INPUT || true
 APP_NAME_INPUT="${APP_NAME_INPUT:-X-Link LTD}"
@@ -111,6 +118,41 @@ read -r -p "Primary domain [${DOMAIN}]: " DOMAIN_INPUT || true
 DOMAIN_INPUT="${DOMAIN_INPUT:-$DOMAIN}"
 valid_domain "$DOMAIN_INPUT" || die "Enter a valid domain name or IP address (letters, numbers, dots, and hyphens only)."
 DOMAIN="$DOMAIN_INPUT"
+
+if [[ -z "$TLS_ENABLED" ]]; then
+  read -r -p "Enable HTTPS with Let's Encrypt? [Y/n]: " TLS_CHOICE || true
+  TLS_CHOICE="${TLS_CHOICE:-Y}"
+  case "$TLS_CHOICE" in
+    [Yy]|[Yy][Ee][Ss]) TLS_ENABLED=1 ;;
+    [Nn]|[Nn][Oo]) TLS_ENABLED=0 ;;
+    *) die "Choose Y or N for HTTPS." ;;
+  esac
+fi
+[[ "$TLS_ENABLED" == "0" || "$TLS_ENABLED" == "1" ]] || die "TLS_ENABLED must be 1 (HTTPS) or 0 (HTTP)."
+if [[ "$TLS_ENABLED" == "1" ]]; then
+  if [[ -z "$TLS_EMAIL" ]]; then
+    read -r -p "Let's Encrypt email address: " TLS_EMAIL || true
+  fi
+  "$PHP_BIN" -r 'exit(filter_var($argv[1], FILTER_VALIDATE_EMAIL) ? 0 : 1);' "$TLS_EMAIL" || die "A valid email address is required for HTTPS certificate registration."
+fi
+
+LIVEKIT_URL_INPUT=""
+LIVEKIT_API_KEY_INPUT=""
+LIVEKIT_API_SECRET_INPUT=""
+read -r -p "LiveKit WebSocket URL (leave blank to configure voice later): " LIVEKIT_URL_INPUT || true
+if [[ -n "$LIVEKIT_URL_INPUT" ]]; then
+  [[ "$LIVEKIT_URL_INPUT" == wss://* ]] || die "LiveKit URL must start with wss://."
+  read -r -p "LiveKit API key: " LIVEKIT_API_KEY_INPUT || true
+  read -r -s -p "LiveKit API secret: " LIVEKIT_API_SECRET_INPUT; echo
+  [[ -n "$LIVEKIT_API_KEY_INPUT" && -n "$LIVEKIT_API_SECRET_INPUT" ]] || die "LiveKit API key and secret are both required when a LiveKit URL is provided."
+fi
+
+FIREBASE_SERVICE_ACCOUNT_FILE=""
+read -r -p "Firebase service-account JSON path (optional, for push notifications): " FIREBASE_SERVICE_ACCOUNT_FILE || true
+if [[ -n "$FIREBASE_SERVICE_ACCOUNT_FILE" ]]; then
+  [[ -f "$FIREBASE_SERVICE_ACCOUNT_FILE" ]] || die "Firebase service-account JSON file was not found."
+fi
+
 read -r -p "Super Admin name [X-Link Super Admin]: " ADMIN_NAME || true
 ADMIN_NAME="${ADMIN_NAME:-X-Link Super Admin}"
 read -r -p "Super Admin email [admin@example.com]: " ADMIN_EMAIL || true
@@ -162,7 +204,14 @@ set_env_quoted(){
 set_env_quoted APP_NAME "$APP_NAME_INPUT"
 set_env APP_ENV production
 set_env APP_DEBUG false
-set_env APP_URL "http://${DOMAIN}:${BILLING_PORT}"
+if [[ "$TLS_ENABLED" == "1" ]]; then
+  PUBLIC_SCHEME=https
+  PUBLIC_PORT=443
+else
+  PUBLIC_SCHEME=http
+  PUBLIC_PORT=80
+fi
+set_env APP_URL "${PUBLIC_SCHEME}://${DOMAIN}"
 set_env APP_TIMEZONE Asia/Dhaka
 set_env DB_CONNECTION mysql
 set_env DB_HOST 127.0.0.1
@@ -174,6 +223,33 @@ set_env SESSION_DRIVER database
 set_env SESSION_DOMAIN ".${DOMAIN}"
 set_env SESSION_COOKIE billing_session
 set_env QUEUE_CONNECTION database
+set_env BROADCAST_CONNECTION reverb
+set_env REVERB_APP_ID "$REVERB_APP_ID"
+set_env REVERB_APP_KEY "$REVERB_APP_KEY"
+set_env REVERB_APP_SECRET "$REVERB_APP_SECRET"
+set_env REVERB_HOST "$DOMAIN"
+set_env REVERB_PORT "$PUBLIC_PORT"
+set_env REVERB_SCHEME "$PUBLIC_SCHEME"
+set_env REVERB_SERVER_HOST 127.0.0.1
+set_env REVERB_SERVER_PORT "$REVERB_SERVER_PORT"
+set_env REVERB_ALLOWED_ORIGINS "$DOMAIN,portal.$DOMAIN"
+set_env VITE_REVERB_APP_KEY "$REVERB_APP_KEY"
+set_env VITE_REVERB_HOST "$DOMAIN"
+set_env VITE_REVERB_PORT "$PUBLIC_PORT"
+set_env VITE_REVERB_SCHEME "$PUBLIC_SCHEME"
+set_env MFS_SMS_TOKEN "$MFS_SMS_TOKEN"
+set_env LIVEKIT_URL "$LIVEKIT_URL_INPUT"
+set_env LIVEKIT_API_KEY "$LIVEKIT_API_KEY_INPUT"
+set_env LIVEKIT_API_SECRET "$LIVEKIT_API_SECRET_INPUT"
+if [[ -n "$FIREBASE_SERVICE_ACCOUNT_FILE" ]]; then
+  FIREBASE_PROJECT_ID="$("$PHP_BIN" -r '$d=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR); echo $d["project_id"] ?? "";' "$FIREBASE_SERVICE_ACCOUNT_FILE")"
+  FIREBASE_CLIENT_EMAIL="$("$PHP_BIN" -r '$d=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR); echo $d["client_email"] ?? "";' "$FIREBASE_SERVICE_ACCOUNT_FILE")"
+  FIREBASE_PRIVATE_KEY="$("$PHP_BIN" -r '$d=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR); echo $d["private_key"] ?? "";' "$FIREBASE_SERVICE_ACCOUNT_FILE")"
+  [[ -n "$FIREBASE_PROJECT_ID" && -n "$FIREBASE_CLIENT_EMAIL" && -n "$FIREBASE_PRIVATE_KEY" ]] || die "Firebase service-account JSON is missing project_id, client_email, or private_key."
+  set_env FIREBASE_PROJECT_ID "$FIREBASE_PROJECT_ID"
+  set_env_quoted FIREBASE_CLIENT_EMAIL "$FIREBASE_CLIENT_EMAIL"
+  set_env_quoted FIREBASE_PRIVATE_KEY "$FIREBASE_PRIVATE_KEY"
+fi
 set_env_quoted SUPER_ADMIN_NAME "$ADMIN_NAME"
 set_env SUPER_ADMIN_EMAIL "$ADMIN_EMAIL"
 set_env_quoted SUPER_ADMIN_PASSWORD "$ADMIN_PASSWORD"
@@ -208,35 +284,125 @@ log "Setting runtime permissions"
 chown -R "$APP_USER":"$APP_USER" storage bootstrap/cache
 chmod -R ug+rwX storage bootstrap/cache
 
-log "Configuring Nginx on ports ${BILLING_PORT}/${PORTAL_PORT}"
-cat > /etc/nginx/sites-available/isp-billing <<NGINX
+log "Configuring production Nginx virtual host"
+mkdir -p /var/www/letsencrypt/.well-known/acme-challenge
+cat > /etc/nginx/conf.d/isp-billing-websocket-map.conf <<'MAP'
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+MAP
+
+if [[ "$TLS_ENABLED" == "1" ]]; then
+  cat > /etc/nginx/sites-available/isp-billing <<NGINX
 server {
-    listen ${BILLING_PORT};
-    server_name ${DOMAIN};
-    root ${APP_DIR}/public;
+    listen 80;
+    server_name $DOMAIN;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        try_files \$uri =404;
+    }
+    location / { return 404; }
+}
+NGINX
+  ln -sfn /etc/nginx/sites-available/isp-billing /etc/nginx/sites-enabled/isp-billing
+  rm -f /etc/nginx/sites-enabled/default
+  nginx -t
+  systemctl reload nginx
+  certbot certonly --webroot --webroot-path /var/www/letsencrypt --domain "$DOMAIN" --email "$TLS_EMAIL" --agree-tos --non-interactive --keep-until-expiring
+  install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
+  cat > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx <<'HOOK'
+#!/usr/bin/env bash
+systemctl reload nginx
+HOOK
+  chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+  systemctl enable --now certbot.timer
+fi
+
+if [[ "$TLS_ENABLED" == "1" ]]; then
+  cat > /etc/nginx/sites-available/isp-billing <<NGINX
+server {
+    listen 80;
+    server_name $DOMAIN;
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        try_files \$uri =404;
+    }
+    location / { return 301 https://\$host\$request_uri; }
+}
+NGINX
+  PUBLIC_LISTEN="443 ssl http2"
+  SSL_CONFIG="ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;"
+else
+  PUBLIC_LISTEN="80"
+  SSL_CONFIG=""
+  : > /etc/nginx/sites-available/isp-billing
+fi
+
+cat >> /etc/nginx/sites-available/isp-billing <<NGINX
+server {
+    listen $PUBLIC_LISTEN;
+    server_name $DOMAIN;
+    root $APP_DIR/public;
     index index.php;
     client_max_body_size 50M;
+    $SSL_CONFIG
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
     location / { try_files \$uri \$uri/ /index.php?\$query_string; }
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_param HTTP_X_FORWARDED_PORT ${BILLING_PORT};
-        fastcgi_pass unix:/run/php/php${PHP_VERSION}-fpm.sock;
+    location ^~ /app/ {
+        proxy_pass http://127.0.0.1:$REVERB_SERVER_PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_read_timeout 65s;
     }
-    location ~ /\. { deny all; }
+    location ^~ /apps/ {
+        proxy_pass http://127.0.0.1:$REVERB_SERVER_PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_read_timeout 65s;
+    }
+    location ~ ^/index\.php(/|$) {
+        include snippets/fastcgi-php.conf;
+        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+        fastcgi_param HTTPS \$https if_not_empty;
+        fastcgi_param HTTP_X_FORWARDED_PROTO \$scheme;
+        fastcgi_pass unix:/run/php/php$PHP_VERSION-fpm.sock;
+    }
+    location ~ \.php$ { return 404; }
+    location ~ /\.(?!well-known).* { deny all; }
 }
 server {
-    listen ${PORTAL_PORT};
-    server_name ${DOMAIN};
-    root ${APP_DIR}/public;
+    listen 127.0.0.1:$BILLING_PORT;
+    server_name $DOMAIN;
+    root $APP_DIR/public;
     index index.php;
-    client_max_body_size 50M;
-    location / { try_files \$uri \$uri/ /index.php?\$query_string; }
-    location ~ \.php$ {
+    location / { try_files \$uri \$uri\$uri/ /index.php?\$query_string; }
+    location ~ ^/index\.php(/|$) {
         include snippets/fastcgi-php.conf;
-        fastcgi_param HTTP_X_FORWARDED_PORT ${PORTAL_PORT};
-        fastcgi_pass unix:/run/php/php${PHP_VERSION}-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php$PHP_VERSION-fpm.sock;
     }
-    location ~ /\. { deny all; }
+    location ~ \.php$ { return 404; }
+}
+server {
+    listen 127.0.0.1:$PORTAL_PORT;
+    server_name $DOMAIN;
+    root $APP_DIR/public;
+    index index.php;
+    location / { try_files \$uri \$uri\$uri/ /index.php?\$query_string; }
+    location ~ ^/index\.php(/|$) {
+        include snippets/fastcgi-php.conf;
+        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+        fastcgi_pass unix:/run/php/php$PHP_VERSION-fpm.sock;
+    }
+    location ~ \.php$ { return 404; }
 }
 NGINX
 ln -sfn /etc/nginx/sites-available/isp-billing /etc/nginx/sites-enabled/isp-billing
@@ -282,8 +448,27 @@ RestartSec=5
 WantedBy=multi-user.target
 SERVICE
 
+log "Configuring Laravel Reverb"
+cat > /etc/systemd/system/isp-billing-reverb.service <<SERVICE
+[Unit]
+Description=ISP Billing Laravel Reverb WebSocket Server
+After=network.target mariadb.service nginx.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=${APP_DIR}
+ExecStart=/usr/bin/php${PHP_VERSION} artisan reverb:start --host=127.0.0.1 --port=${REVERB_SERVER_PORT}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+SERVICE
+
 systemctl daemon-reload
-systemctl enable --now isp-billing-worker.service isp-billing-scheduler.service
+systemctl enable --now isp-billing-worker.service isp-billing-scheduler.service isp-billing-reverb.service
 
 log "Running health checks"
 systemctl is-active --quiet mariadb || die "MariaDB is not active"
@@ -291,6 +476,7 @@ systemctl is-active --quiet nginx || die "Nginx is not active"
 systemctl is-active --quiet "php${PHP_VERSION}-fpm" || die "PHP-FPM is not active"
 systemctl is-active --quiet isp-billing-worker.service || die "Queue worker is not active"
 systemctl is-active --quiet isp-billing-scheduler.service || die "Scheduler is not active"
+systemctl is-active --quiet isp-billing-reverb.service || die "Reverb WebSocket service is not active"
 curl -fsS "http://127.0.0.1:${BILLING_PORT}/up" >/dev/null || die "Billing health endpoint failed"
 curl -fsS "http://127.0.0.1:${PORTAL_PORT}/up" >/dev/null || die "Portal health endpoint failed"
 
@@ -299,8 +485,12 @@ ISP Billing One-Click Installation
 ===================================
 App directory: ${APP_DIR}
 Domain: ${DOMAIN}
-Billing URL: http://${DOMAIN}:${BILLING_PORT}
-Portal URL: http://${DOMAIN}:${PORTAL_PORT}
+Billing URL: ${PUBLIC_SCHEME}://${DOMAIN}
+Client Portal URL: ${PUBLIC_SCHEME}://${DOMAIN}
+Local health ports: 127.0.0.1:${BILLING_PORT}, 127.0.0.1:${PORTAL_PORT}
+HTTPS: ${TLS_ENABLED}
+Reverb WebSocket: ${PUBLIC_SCHEME/https/wss}://${DOMAIN}/app
+LiveKit: ${LIVEKIT_URL_INPUT:-not configured}
 Database: ${DB_NAME}
 Database user: ${DB_USER}
 Database password: ${DB_PASSWORD}
@@ -310,6 +500,8 @@ Production safety:
 - This installer configures the application server only.
 - It does not provision MikroTik/OLT devices, change customer network configuration, or reboot network equipment.
 - Router/device credentials remain application configuration and are not generated by this installer.
+- Reverb WebSocket service is enabled and reverse-proxied through the public Nginx virtual host.
+- LiveKit and Firebase push are enabled only when their provider credentials are supplied during installation.
 SUMMARY
 chmod 600 /root/isp-billing-install-summary.txt
 
