@@ -42,6 +42,7 @@ jobs:
         run: |
           composer validate --no-check-publish --no-interaction
           bash -n ../install.sh
+          bash ../tests/installer-runtime-parity.sh ../install.sh
           find app bootstrap config database lang packages routes tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
 
       - name: Build frontend assets
@@ -104,3 +105,33 @@ jobs:
           php artisan route:cache
           php artisan view:cache
           php artisan optimize:clear
+
+  fresh-install-smoke:
+    name: Fresh install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - name: Checkout OneClick installer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Run non-TLS fresh installation smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'X-Link LTD\nlocalhost\n\n\nX-Link Super Admin\nci@example.com\nA-Strong-Password-42!\n' | sudo env TLS_ENABLED=0 DOMAIN=localhost APP_DIR=/var/www/isp-billing bash install.sh
+
+      - name: Verify installed Laravel services
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(sudo systemctl is-active isp-billing-worker.service)" = "active"
+          test "$(sudo systemctl is-active isp-billing-scheduler.service)" = "active"
+          test "$(sudo systemctl is-active isp-billing-reverb.service)" = "active"
+          DB_VERSION="$(sudo mysql --batch --skip-column-names -e "SELECT SUBSTRING_INDEX(VERSION(), '-', 1)")"
+          case "$DB_VERSION" in 10.11.*) ;; *) echo "Expected MariaDB 10.11, got $DB_VERSION" >&2; exit 1 ;; esac
+          curl --fail --silent http://127.0.0.1:80/up >/dev/null
+          curl --fail --silent http://127.0.0.1:8081/up >/dev/null
+          curl --fail --silent http://127.0.0.1:8082/up >/dev/null

@@ -72,17 +72,22 @@ The OneClick installer is intended for a **fresh Ubuntu Server 22.04 or 24.04 LT
 
 Optional installation settings can be supplied before running the installer:
 
-    sudo env APP_DIR=/var/www/isp-billing DOMAIN=bill.example.com BILLING_PORT=8081 PORTAL_PORT=8082 DB_NAME=isp_billing DB_USER=isp_billing bash install.sh
+    sudo env APP_DIR=/var/www/isp-billing DOMAIN=bill.example.com TLS_ENABLED=1 TLS_EMAIL=admin@example.com DB_NAME=isp_billing DB_USER=isp_billing bash install.sh
 
-The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs the PHP and Node dependencies, builds assets, runs migrations and seeders, and configures Nginx plus systemd queue/scheduler services. Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
+HTTPS is enabled by default. The installer asks for the new server's domain explicitly; it does not default to the live Production hostname. That domain must resolve to this server, and inbound TCP ports 80 and 443 must be reachable so Let's Encrypt can issue and renew the certificate. Set `TLS_ENABLED=0` only for an HTTP-only test or a server behind an already configured HTTPS reverse proxy.
+
+The installer prompts for the company name and Super Admin account, creates a dedicated database user, installs MariaDB 10.11, PHP 8.5 and Node.js 22, builds assets with the generated Reverb client settings, runs migrations and seeders, and configures Nginx, HTTPS, a Reverb WebSocket service, queue worker and scheduler. MariaDB 10.11 is pinned on both Ubuntu LTS versions so fresh-install migration behavior is consistent. Local health ports remain bound to loopback; public traffic uses the selected domain on HTTPS (or HTTP when TLS is disabled). Generated database credentials are saved in /root/isp-billing-install-summary.txt with root-only permissions.
+
+LiveKit voice calling can be configured by supplying an existing `wss://` endpoint and its API credentials during installation; the installer does not create a LiveKit server. Firebase push notifications can be configured by supplying a Firebase service-account JSON file path. Payment provider credentials and MikroTik/OLT device credentials remain application-level settings and are not fabricated by the installer.
 
 **Application source of truth:** this repository provides the installer. The application code is checked out from [MsVlogsm/ISP-Mikrotik-Billing](https://github.com/MsVlogsm/ISP-Mikrotik-Billing) at `main` by default. Set `SOURCE_REF` to a branch or tag to install a pinned source version. The installer prints the exact source commit SHA it checks out. Application development belongs in the canonical source repository, not in this installer repository.
 
 **Important safety notes**
 - This is a new-server installer, not an in-place updater. It refuses to run when an existing .env is found in the target application directory.
-- Do not point APP_DIR at an existing production installation. Back up and use a separate, tested deployment procedure for upgrades.
-- The installer configures HTTP on the billing and portal ports. It does not issue TLS certificates, change firewall policy, or configure MikroTik/OLT devices.
-- Make sure DNS points to the server and inbound access to the selected ports is allowed before testing the URLs.
+- Do not point APP_DIR at an existing production installation. It does not deploy to or modify the X-Link Production server.
+- With HTTPS enabled, the installer obtains a Let's Encrypt certificate and redirects public HTTP traffic to HTTPS. DNS must point to the new server, and inbound TCP ports 80 and 443 must be reachable.
+- The billing and portal health ports are bound to loopback; they are not exposed as public HTTP services.
+- The installer does not change firewall policy, provision MikroTik/OLT devices, or create an external LiveKit service. Those integrations need their own valid credentials and network access.
 
 ### Manual development installation
 
@@ -119,10 +124,13 @@ For local development or a manually managed environment:
 
 ## Background processing and scheduled tasks
 
-The OneClick installer creates and enables dedicated systemd services for the Laravel queue worker and scheduler. Check them with:
+The OneClick installer creates and enables dedicated systemd services for the Laravel queue worker, scheduler and Reverb WebSocket server. Check them with:
 
     systemctl status isp-billing-worker.service
     systemctl status isp-billing-scheduler.service
+    systemctl status isp-billing-reverb.service
+
+The public Nginx virtual host reverse-proxies Reverb's `/app/` and `/apps/` endpoints to the local Reverb process.
 
 For manually managed installations that do not use the OneClick systemd services, configure a single cron entry to run the Laravel scheduler:
 
