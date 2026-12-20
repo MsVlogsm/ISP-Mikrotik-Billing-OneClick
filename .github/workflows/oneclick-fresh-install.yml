@@ -1,0 +1,81 @@
+name: OneClick Fresh Install
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'install.sh'
+      - '.github/workflows/oneclick-fresh-install.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'install.sh'
+      - '.github/workflows/oneclick-fresh-install.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-install:
+    name: Ubuntu ${{ matrix.os }} fresh install
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+
+    steps:
+      - name: Checkout OneClick installer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Capture canonical source revision
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(git ls-remote https://github.com/MsVlogsm/ISP-Mikrotik-Billing.git refs/heads/main | awk '{print $1}')"
+          test -n "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Run complete fresh installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 16)"
+          printf '%s\n' \
+            'X-Link CI' \
+            '127.0.0.1' \
+            'CI Admin' \
+            'ci-admin@example.test' \
+            "$admin_password" \
+            | sudo env \
+                APP_DIR=/var/www/xlink-billing-oneclick-ci \
+                APP_USER=www-data \
+                DOMAIN=127.0.0.1 \
+                BILLING_PORT=8081 \
+                PORTAL_PORT=8082 \
+                DB_NAME=xlink_billing_ci \
+                DB_USER=xlink_billing_ci \
+                SOURCE_REF=main \
+                bash ./install.sh
+          unset admin_password
+
+      - name: Verify installed application and canonical source
+        shell: bash
+        env:
+          EXPECTED_SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          app_dir=/var/www/xlink-billing-oneclick-ci
+          test -f "$app_dir/.env"
+          test "$(git -C "$app_dir" rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          php8.5 "$app_dir/artisan" --version
+          curl --fail --silent --show-error http://127.0.0.1:8081/up
+          curl --fail --silent --show-error http://127.0.0.1:8082/up
+          systemctl is-active --quiet mariadb
+          systemctl is-active --quiet nginx
+          systemctl is-active --quiet php8.5-fpm
+          systemctl is-active --quiet isp-billing-worker.service
+          systemctl is-active --quiet isp-billing-scheduler.service
